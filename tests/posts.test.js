@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {normalize} from '../api/posts.js';
+test('only published content, safe URLs, no private fields',()=>{const rows=normalize({data:{posts:[{id:1,status:'draft',content:'private'},{id:2,status:'published',content:'public',media_urls:['https://example.com/a.jpg'],permalink:'javascript:alert(1)',secret:'hidden'},{id:3,status:'scheduled',content:'future'}]}});assert.equal(rows.length,1);assert.equal(rows[0].caption,'public');assert.equal(rows[0].url,null);assert.equal(rows[0].image,'https://example.com/a.jpg');assert.equal(rows[0].secret,undefined);});
+test('unexpected response fails closed',()=>assert.throws(()=>normalize({error:'bad'})));
