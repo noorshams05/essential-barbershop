@@ -1,3 +1,70 @@
-const safeURL=v=>{try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}};
-export function normalize(payload){const list=Array.isArray(payload)?payload:[payload?.posts,payload?.data,payload?.data?.posts,payload?.data?.items,payload?.items].find(Array.isArray);if(!list)throw Error('Unrecognized response shape');return list.filter(p=>p&&p.status==='published').map(p=>{const media=[...(Array.isArray(p.media_urls)?p.media_urls:[]),...(Array.isArray(p.attachments)?p.attachments:[]),...(Array.isArray(p.media)?p.media:[])];const image=media.map(m=>typeof m==='string'?m:m?.thumbnail_url||m?.image_url||m?.url).map(safeURL).find(u=>u&&!/\.(mp4|mov|webm|pdf)(\?|$)/i.test(u))||null;const text=typeof p.content==='string'?p.content:typeof p.caption==='string'?p.caption:'';return {id:String(p.id??''),caption:text.slice(0,700),image,date:p.published_at||p.publish_time||null,url:safeURL(p.permalink||p.public_url||p.post_url)};}).filter(p=>p.caption||p.image).slice(0,6);}
-export default async function handler(req,res){if(req.method!=='GET'){res.setHeader('Allow','GET');return res.status(405).end();}const key=process.env.ROBINREACH_API_KEY;if(!key){res.setHeader('Cache-Control','no-store');return res.status(200).json({posts:[]});}try{const url=new URL('https://robinreach.com/api/v1/posts');url.searchParams.set('status','published');url.searchParams.set('page','1');const response=await fetch(url,{headers:{Authorization:`Bearer ${key}`,Accept:'application/json'},signal:AbortSignal.timeout(7000),redirect:'error'});if(!response.ok)throw Error(`Upstream HTTP ${response.status}`);const posts=normalize(await response.json());res.setHeader('Cache-Control','public, s-maxage=180, stale-while-revalidate=60');return res.status(200).json({posts});}catch(e){console.error('RobinReach feed unavailable',e.message);res.setHeader('Cache-Control','no-store');return res.status(502).json({error:'Feed temporarily unavailable'});}}
+// GET /api/posts: read-only, server-side RobinReach feed.
+// VERIFIED from robinreach.com/api: base URL https://robinreach.com/api/v1, `Authorization: Bearer <key>`,
+// brand keys are scoped to one brand, 429 + Retry-After on throttling, webhook post objects use
+// id/status/content/social_profiles[].remote_url.
+// NOT VERIFIED (public docs page did not expose the GET /posts schema): the list envelope, media field names,
+// pagination params. normalize() therefore accepts several plausible shapes and fails closed.
+// Confirm against https://robinreach.com/api-docs with a real key before launch (see README).
+const BASE = 'https://robinreach.com/api/v1';
+const MAX_POSTS = 6;
+
+const safeURL = v => {
+  try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password ? u.href : null; }
+  catch { return null; }
+};
+const clean = s => String(s ?? '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim();
+const isVideo = u => /\.(mp4|mov|webm|m4v|pdf)(\?|$)/i.test(u);
+
+export function normalize(payload) {
+  const list = Array.isArray(payload)
+    ? payload
+    : [payload?.posts, payload?.data, payload?.data?.posts, payload?.data?.items, payload?.items].find(Array.isArray);
+  if (!list) throw new Error('Unrecognized response shape');
+
+  const seen = new Set();
+  return list
+    .filter(p => p && p.status === 'published')            // drafts, scheduled, failed, rejected never pass
+    .map(p => {
+      const media = [
+        ...(Array.isArray(p.media_urls) ? p.media_urls : []),
+        ...(Array.isArray(p.attachments) ? p.attachments : []),
+        ...(Array.isArray(p.media) ? p.media : []),
+      ];
+      const image = media
+        .map(m => (typeof m === 'string' ? m : m?.thumbnail_url || m?.image_url || m?.url))
+        .map(safeURL)
+        .find(u => u && !isVideo(u)) || null;
+      const caption = clean(typeof p.content === 'string' ? p.content : p.caption).slice(0, 600);
+      const profiles = Array.isArray(p.social_profiles) ? p.social_profiles : [];
+      const url = safeURL(p.permalink || p.public_url || p.post_url) || profiles.map(s => safeURL(s?.remote_url)).find(Boolean) || null;
+      return { id: String(p.id ?? ''), caption, image, date: p.published_at || p.publish_time || null, url };
+    })
+    .filter(p => p.caption || p.image)
+    .filter(p => {                                           // same caption cross-posted to several networks = one card
+      const k = p.caption.toLowerCase().replace(/\s+/g, ' ').slice(0, 160) || p.id;
+      if (seen.has(k)) return false; seen.add(k); return true;
+    })
+    .sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0))
+    .slice(0, MAX_POSTS);
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return res.status(405).end(); }
+  const key = process.env.ROBINREACH_API_KEY;
+  if (!key) { res.setHeader('Cache-Control', 'no-store'); return res.status(200).json({ posts: [] }); }
+  try {
+    const url = new URL(`${BASE}/posts`);
+    url.searchParams.set('status', 'published');
+    url.searchParams.set('page', '1');
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(7000), redirect: 'error' });
+    if (r.status === 429) throw new Error('Upstream rate limited');
+    if (!r.ok) throw new Error(`Upstream HTTP ${r.status}`);
+    const posts = normalize(await r.json());
+    res.setHeader('Cache-Control', 'public, s-maxage=240, stale-while-revalidate=600');   // ~4 min fresh, serve stale on trouble
+    return res.status(200).json({ posts });
+  } catch (e) {
+    console.error('RobinReach feed unavailable:', e.message);   // message only, never key or body
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(502).json({ error: 'Feed temporarily unavailable' });
+  }
+}

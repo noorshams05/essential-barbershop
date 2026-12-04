@@ -1,28 +1,43 @@
-# Essential Barbershop
-A dependency-free, responsive static website with two Vercel serverless endpoints. No build step, no framework runtime. Uses Google Fonts (Big Shoulders, Instrument Sans) with system fallbacks. Logo extracted from the supplied original artwork. No unapproved stock or customer photography. Site copy and service categories are draft marketing copy; have Jeremy confirm the exact service menu and experience claim before launch.
+# Essential Barbershop: Hermosa Beach, CA
 
-## Preview
-Node 20+: `npm run dev` then open http://localhost:3000. `npm test` runs the API normalization tests. For local environment values: `node --env-file=.env dev.js` after creating `.env` from `.env.example`. Never commit `.env`.
+Static site (`/public`) plus two Vercel serverless routes (`/api`). No framework, no build step, no runtime dependencies.
+Fonts (Big Shoulders, Instrument Sans) are self-hosted WOFF2, SIL OFL licenses included in `/public/fonts`.
 
-## Deploy
-Upload this project's contents (not the enclosing ZIP) to a GitHub repo. Import in Vercel, framework Other, leave build command blank and output directory `public` (already in vercel.json). Add server environment variables below and redeploy. Commercial hosting plan terms/fees are separate. Connect the client-owned domain using Vercel's DNS instructions in GoDaddy; client pays domain registrar directly.
+## Deploy (GitHub + Vercel)
+1. Push this folder to a GitHub repo, import it in Vercel. Framework preset: **Other**. Output directory is already `public` in `vercel.json`.
+2. Add environment variables (Project, Settings, Environment Variables):
+   - `SQUARE_BOOKING_URL`: Jeremy's real booking link (below)
+   - `ROBINREACH_API_KEY`: a **brand key for Essential Barbershop only** (never a master key)
+3. Redeploy. Every Book button updates automatically.
 
-## Square Appointments
-The supplied link was a general Square product page, not Jeremy's booking page. In Jeremy's Square Dashboard: Appointments > Online Booking > Booking channels. Enable online booking and copy his actual published booking URL. Set `SQUARE_BOOKING_URL` in Vercel (supports squareup.com and square.site domains). All appointment buttons switch from click-to-call to his real Square booking flow. Do not create a custom payment or calendar flow. Confirm service menu, prices and availability in Square; test on mobile. Docs: https://squareup.com/help/us/en/article/5355-set-up-online-booking-with-square-appointments
+Local preview: `npm run dev` (http://localhost:3000). Tests: `npm test`.
 
-## RobinReach
-Assumption: new content published through RobinReach should appear in the website's Updates section. The read-only feed calls `GET https://robinreach.com/api/v1/posts?status=published&page=1` with a server-only Bearer brand API key. It independently excludes every non-published status, returns only a public-field allowlist, and renders text safely. It uses 180-second CDN caching and a 3-minute visible-page refresh. No database or scheduled task required. Only posts that are published through RobinReach and returned by this endpoint can appear; no direct social account scraping. Without credentials the Instagram link remains functional. The API response shape/media fields are defensive adapters and MUST be checked against an actual account response (not verified live here); adjust `normalize()` if necessary. Do not use a master API key; choose the Essential brand only. Confirm the brand contains only posts approved for public website display. Videos can be added after confirming media field shape and permissions.
+## Get the Square booking link
+Square's help article "Set up online booking with Square Appointments":
+1. Sign in to Square Dashboard, **Appointments**.
+2. **Online Booking > Channels**.
+3. Under **Add your booking flow to an existing site**, click **Get Started**.
+4. Choose **Get URL**, pick the location, copy the booking flow URL.
+5. Paste it into `SQUARE_BOOKING_URL`. Only `https://*.squareup.com` and `https://*.square.site` links are accepted.
 
-1. Jeremy signs in at robinreach.com > Integrations > API Keys. Requires an eligible plan (Bloom, Thrive or Scale).
-2. Generate a brand-scoped API key for Essential. Set `ROBINREACH_API_KEY` in Vercel server-side environment variables; never put it in frontend code or GitHub.
-3. Redeploy, visit `/api/posts` and verify only approved public posts, then check the Updates section. Publish a normal approved test post in RobinReach and confirm it appears after cache expiry. If media URLs expire or the real response uses a different schema, adapt the server endpoint. API reference: https://robinreach.com/api-docs and https://robinreach.com/api.
-4. If client instead expects website-to-social posting, confirm that requirement separately before enabling write actions. This project intentionally never publishes or modifies social posts.
+Until it's set, every button reads **Call to Book** and dials (818) 636-3747. Square stays the source of truth for availability, payments and confirmations. Nothing here simulates booking.
 
-## Launch checklist
-- Confirm real Square URL, actual services/pricing, business details, and approval of copy; no fake reviews or fake business photos.
-- Ask for approved photos for a future gallery and confirm photo usage permissions.
-- Confirm RobinReach plan, brand key and real feed behavior.
-- Change the password shared in screenshots and use delegated access or a dedicated API key going forward. No passwords or account credentials included in this project.
-- Test booking, directions, mobile navigation, HTTPS and DNS after deployment.
+## RobinReach feed (Fresh from the Chair)
+`GET /api/posts` is read-only and server-side. The key never reaches the browser. It returns only published posts, strips HTML, rejects non-https URLs, removes cross-posted duplicates, sorts newest first, caches ~4 min at the edge, and on any failure the page shows an Instagram fallback. No dummy posts, ever.
 
-Business sources: https://www.atly.com/location/EssentialBarbershop1 and https://www.mysalonsuite.com/members/niqma3-jeremy-greene/; 15+ years and Instagram handle supplied in client screenshots. The public address and phone matched the salon directory. Service categories are provisional; no invented pricing or hours.
+**Verified** (robinreach.com/api): base URL `https://robinreach.com/api/v1`, `Authorization: Bearer <key>`, brand vs master keys, 429 + `Retry-After`, signed webhooks.
+**Not verified**: the public docs did not expose the `GET /posts` response schema, media field names or pagination. `api/posts.js` accepts several plausible shapes and fails closed. **Before launch:** deploy with the real key, open `/api/posts`, and compare to https://robinreach.com/api-docs. If it returns `[]` or a 502, send me one sample response and I'll adjust `normalize()` (about 5 minutes).
+Webhooks (`post.published`, HMAC `X-RobinReach-Signature`) are not needed for a cached read-only feed, so none were added.
+
+## Gallery
+Add approved photos to `public/gallery/` and list them in `public/gallery.json`:
+`[{"src":"/gallery/fade-01.webp","alt":"Skin fade, side profile","w":1200,"h":1500}]`
+Empty file = Instagram state. Compress to WebP (about 1600px long edge) first. Includes keyboard and swipe lightbox.
+
+## Needs client confirmation
+- **Hours and prices** shown come from Google's business listing (Mon 9:30-4:30, Tue-Fri 9:30-7, Sat 9-2, Sun closed; $50 / $70 / $40 / $30). Square is the real source. Confirm they're current.
+- Jeremy's portrait (the About section uses the sunset emblem until then): swap the `.portrait-art` markup in `index.html`.
+- Whether to show **every** published post or only an approved label/tag (the public docs show no label field).
+- Real domain: update `canonical` and `og:image` in `index.html` (currently assumes essentialbarbershop.com).
+- Privacy page is a short draft. Jeremy should approve it.
+- The Google rating (4.9, 103 reviews) in About is a point-in-time figure from Google. Remove or update if it drifts.
