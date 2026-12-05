@@ -11,8 +11,14 @@ const onScroll = () => header.classList.toggle('is-scrolled', scrollY > 8);
 onScroll(); addEventListener('scroll', onScroll, { passive: true });
 const mbar = $('#mbar');
 const contact = $('#contact');
-if (mbar && contact && 'IntersectionObserver' in window) {
-  new IntersectionObserver(([e]) => mbar.classList.toggle('off', e.isIntersecting), { threshold: .35 }).observe(contact);
+const booking = $('#booking');
+if (mbar && 'IntersectionObserver' in window) {
+  const visible = new Set();
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => e.isIntersecting ? visible.add(e.target) : visible.delete(e.target));
+    mbar.classList.toggle('off', visible.size > 0);
+  }, { threshold: 0, rootMargin: '-64px 0px -72px 0px' });
+  [contact, booking].filter(Boolean).forEach(section => io.observe(section));
 }
 
 /* ---------- mobile menu ---------- */
@@ -48,17 +54,18 @@ document.addEventListener('keydown', e => {
 });
 matchMedia('(min-width:961px)').addEventListener('change', e => { if (e.matches && burger.getAttribute('aria-expanded') === 'true') setMenu(false); });
 
-/* ---------- centralized booking (SQUARE_BOOKING_URL via /api/config) ---------- */
+/* ---------- embedded Square booking; optional external fallback ---------- */
+// Booking CTAs are ordinary #booking links, so navigation works without JS.
+$$('[data-book]').forEach(a => a.addEventListener('click', () => {
+  if (booking) requestAnimationFrame(() => $('#booking-title').focus({ preventScroll: true }));
+}));
 fetch('/api/config', { headers: { Accept: 'application/json' } })
   .then(r => r.ok ? r.json() : Promise.reject())
   .then(({ squareBookingUrl }) => {
-    const url = safe(squareBookingUrl);
-    if (!url) return;
-    $$('[data-book]').forEach(a => {
-      a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
-      const l = $('.bk-label', a); if (l) l.textContent = 'Book Appointment';
-    });
-  }).catch(() => { /* keeps click-to-call fallback */ });
+    const url = safe(squareBookingUrl), fallback = $('#square-external');
+    if (!url || !fallback) return;
+    fallback.href = url; fallback.hidden = false;
+  }).catch(() => { /* embedded widget and phone fallback remain available */ });
 
 /* ---------- reveal on scroll ---------- */
 const rv = $$('.reveal');
