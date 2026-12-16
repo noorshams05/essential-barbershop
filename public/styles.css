@@ -353,3 +353,25 @@ section{position:relative}
 .booking-help [hidden]{display:none}
 .booking noscript p{margin-top:12px;color:var(--soft)}
 @media(max-width:760px){.booking-head{grid-template-columns:1fr;align-items:start}.booking-widget{border-radius:0}.booking-help{align-items:flex-start}}
+
+/* ---------- FAQ (scoped styles; no changes to existing sections) ---------- */
+.faq{background:var(--off);color:var(--midnight);padding:clamp(64px,9vw,136px) 0}
+.faq-grid{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:clamp(32px,5vw,80px);align-items:start}
+.faq-head{display:grid;gap:18px}
+.faq-head h2{font-size:clamp(3.2rem,5.5vw,5.4rem);overflow-wrap:normal}
+.faq-list{min-width:0;border-bottom:1px solid var(--line-l)}
+.faq-item{border-top:1px solid var(--line-l)}
+.faq-item summary{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:64px;padding:20px 0;list-style:none;cursor:pointer;font-size:clamp(16px,1.6vw,21px);font-weight:600;line-height:1.35;transition:color .14s}
+.faq-item summary::-webkit-details-marker{display:none}
+.faq-item summary::marker{content:""}
+.faq-item summary:hover,.faq-item[open] summary{color:var(--pacific)}
+.faq-item summary:focus-visible,.faq-answer a:focus-visible{outline-color:var(--pacific)}
+.faq-icon{position:relative;display:block;flex:0 0 34px;width:34px;height:34px;border:1px solid var(--line-l);border-radius:2px;color:var(--midnight);transition:background .14s,color .14s,border-color .14s}
+.faq-icon::before,.faq-icon::after{content:"";position:absolute;top:50%;left:50%;width:13px;height:2px;background:currentColor;transform:translate(-50%,-50%);transition:transform .14s var(--ease)}
+.faq-icon::after{transform:translate(-50%,-50%) rotate(90deg)}
+.faq-item[open] .faq-icon{background:var(--gold);border-color:var(--gold)}
+.faq-item[open] .faq-icon::after{transform:translate(-50%,-50%) rotate(0deg)}
+.faq-answer{padding:0 54px 22px 0;color:var(--midnight);font-size:16px;line-height:1.65}
+.faq-answer a{color:var(--pacific);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:960px){.faq-grid{grid-template-columns:1fr;gap:clamp(28px,5vw,48px)}}
+@media(max-width:480px){.faq-head h2{font-size:clamp(2.9rem,12vw,3.7rem)}.faq-item summary{gap:12px;padding:16px 0}.faq-answer{padding-right:12px}}
