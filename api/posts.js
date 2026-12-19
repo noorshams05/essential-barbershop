@@ -15,12 +15,21 @@ const safeURL = v => {
 const clean = s => String(s ?? '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim();
 const isVideo = u => /\.(mp4|mov|webm|m4v|pdf)(\?|$)/i.test(u);
 
-export function normalize(payload) {
+export function normalize(payload, diagnostic = false) {
   const list = Array.isArray(payload)
     ? payload
     : [payload?.posts, payload?.data, payload?.data?.posts, payload?.data?.items, payload?.items].find(Array.isArray);
   if (!list) throw new Error('Unrecognized response shape');
 
+  if (diagnostic) {
+    const statuses = {};
+    for (const p of list) {
+      const raw = String(p?.status ?? 'missing').toLowerCase();
+      const status = /^[a-z_-]{1,32}$/.test(raw) ? raw : 'other';
+      statuses[status] = (statuses[status] || 0) + 1;
+    }
+    console.info('RobinReach diagnostic', JSON.stringify({ received: list.length, statuses, published: list.filter(p => p?.status === 'published').length }));
+  }
   const seen = new Set();
   return list
     .filter(p => p && p.status === 'published')            // drafts, scheduled, failed, rejected never pass
@@ -51,6 +60,7 @@ export function normalize(payload) {
 export default async function handler(req, res) {
   if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return res.status(405).end(); }
   const key = process.env.ROBINREACH_API_KEY;
+  console.info('RobinReach diagnostic: API key configured:', Boolean(key));
   if (!key) { res.setHeader('Cache-Control', 'no-store'); return res.status(200).json({ posts: [] }); }
   try {
     const url = new URL(`${BASE}/posts`);
@@ -59,8 +69,10 @@ export default async function handler(req, res) {
     const r = await fetch(url, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(7000), redirect: 'error' });
     if (r.status === 429) throw new Error('Upstream rate limited');
     if (!r.ok) throw new Error(`Upstream HTTP ${r.status}`);
-    const posts = normalize(await r.json());
-    res.setHeader('Cache-Control', 'public, s-maxage=240, stale-while-revalidate=600');   // ~4 min fresh, serve stale on trouble
+    console.info('RobinReach diagnostic: upstream HTTP', r.status);
+    const posts = normalize(await r.json(), true);
+    console.info('RobinReach diagnostic: displayed posts', posts.length);
+    res.setHeader('Cache-Control', 'no-store');   // temporarily disable caching during diagnosis
     return res.status(200).json({ posts });
   } catch (e) {
     console.error('RobinReach feed unavailable:', e.message);   // message only, never key or body
