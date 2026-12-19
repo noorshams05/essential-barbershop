@@ -148,8 +148,14 @@ async function loadFeed() {
     const sig = JSON.stringify(posts); if (sig === last) return;
     const list = posts.slice(0, 5), frag = document.createDocumentFragment();
     list.forEach(p => {
-      const card = el('article', 'post'), href = safe(p.url), img = safe(p.image);
-      if (img) {
+      const card = el('article', 'post'), href = safe(p.url), img = safe(p.image), video = safe(p.video);
+      if (video) {
+        const m = el("div", "post-media");
+        const v = el("video"); v.src = video; v.controls = true; v.playsInline = true; v.preload = "none";
+        if (img) v.poster = img;
+        v.style.width = "100%"; v.style.height = "100%"; v.style.objectFit = "contain";
+        m.append(v); card.append(m);
+      } else if (img) {
         const m = href ? el('a', 'post-media') : el('div', 'post-media');
         if (href) { m.href = href; m.target = '_blank'; m.rel = 'noopener noreferrer'; m.tabIndex = -1; m.setAttribute('aria-hidden', 'true'); }
         const i = el('img'); i.src = img; i.alt = ''; i.loading = 'lazy'; i.decoding = 'async'; i.referrerPolicy = 'no-referrer';

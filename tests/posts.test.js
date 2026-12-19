@@ -30,3 +30,8 @@ test('videos are never used as images; http URLs rejected', () => {
   assert.equal(rows[0].image, null);
 });
 test('unexpected response fails closed', () => assert.throws(() => normalize({ error: 'bad' })));
+
+test('published video-only and unknown format posts remain visible, drafts excluded', () => {
+ const rows = normalize([{id:1,status:'published',media:[{type:'video',url:'https://example.com/clip.mp4'}]},{id:2,status:'published'},{id:3,status:'draft',video_url:'https://example.com/private.mp4'}]);
+ assert.equal(rows.length,2); assert.equal(rows[0].video,'https://example.com/clip.mp4'); assert.equal(rows[0].image,null);
+});

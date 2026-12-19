@@ -39,18 +39,29 @@ export function normalize(payload, diagnostic = false) {
         ...(Array.isArray(p.attachments) ? p.attachments : []),
         ...(Array.isArray(p.media) ? p.media : []),
       ];
+      const nested = p.content && typeof p.content === "object" ? p.content : {};
+      for (const obj of [p, nested]) {
+        for (const k of ["media", "media_urls", "attachments", "videos", "images", "media_files"]) {
+          if (Array.isArray(obj[k])) media.push(...obj[k]);
+        }
+        for (const k of ["video_url", "image_url", "thumbnail_url"]) if (obj[k]) media.push({[k]: obj[k]});
+      }
+      const video = media.map(m => {
+        if (typeof m === "string") return /\.(mp4|mov|webm|m4v)([?#]|$)/i.test(m) ? safeURL(m) : null;
+        const u = m?.video_url || m?.url || m?.src || m?.file_url;
+        return m?.video_url || /video/i.test(String(m?.type || m?.mime_type || m?.media_type || "")) || /\.(mp4|mov|webm|m4v)([?#]|$)/i.test(u || "") ? safeURL(u) : null;
+      }).find(Boolean) || null;
       const image = media
-        .map(m => (typeof m === 'string' ? m : m?.thumbnail_url || m?.image_url || m?.url))
+        .map(m => (typeof m === 'string' ? m : m?.thumbnail_url || m?.image_url || ( /video/i.test(String(m?.type || m?.mime_type || m?.media_type || "")) ? null : m?.url)))
         .map(safeURL)
         .find(u => u && !isVideo(u)) || null;
-      const caption = clean(typeof p.content === 'string' ? p.content : p.caption).slice(0, 600);
+      const caption = clean(typeof p.content === 'string' ? p.content : (nested.text || nested.caption || p.caption || p.text)).slice(0, 600);
       const profiles = Array.isArray(p.social_profiles) ? p.social_profiles : [];
       const url = safeURL(p.permalink || p.public_url || p.post_url) || profiles.map(s => safeURL(s?.remote_url)).find(Boolean) || null;
-      return { id: String(p.id ?? ''), caption, image, date: p.published_at || p.publish_time || null, url };
+      return { id: String(p.id ?? ''), caption, image, video, date: p.published_at || p.publish_time || null, url };
     })
-    .filter(p => p.caption || p.image)
     .filter(p => {                                           // same caption cross-posted to several networks = one card
-      const k = p.caption.toLowerCase().replace(/\s+/g, ' ').slice(0, 160) || p.id;
+      const k = p.caption.toLowerCase().replace(/\s+/g, ' ').slice(0, 160) || p.id || p.video || p.image || p.url;
       if (seen.has(k)) return false; seen.add(k); return true;
     })
     .sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0))
@@ -70,7 +81,11 @@ export default async function handler(req, res) {
     if (r.status === 429) throw new Error('Upstream rate limited');
     if (!r.ok) throw new Error(`Upstream HTTP ${r.status}`);
     console.info('RobinReach diagnostic: upstream HTTP', r.status);
-    const posts = normalize(await r.json(), true);
+    const payload = await r.json();
+    const rows = Array.isArray(payload) ? payload : [payload?.posts, payload?.data, payload?.data?.posts, payload?.data?.items, payload?.items].find(Array.isArray);
+    const sample = rows?.find(p => p?.status === "published");
+    if (sample) console.info("RobinReach published field names", JSON.stringify({ post: Object.keys(sample), content: sample.content && typeof sample.content === "object" ? Object.keys(sample.content) : [], media: [sample.media, sample.attachments, sample.media_urls, sample.content?.media].filter(Array.isArray).map(a => a.slice(0, 1).map(m => m && typeof m === "object" ? Object.keys(m) : typeof m)) }));
+    const posts = normalize(payload, true);
     console.info('RobinReach diagnostic: displayed posts', posts.length);
     res.setHeader('Cache-Control', 'no-store');   // temporarily disable caching during diagnosis
     return res.status(200).json({ posts });
